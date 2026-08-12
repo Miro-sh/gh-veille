@@ -1,45 +1,54 @@
 ---
 name: gh-veille
-description: GitHub veille for security research and bug bounty via gh CLI — new security tool discovery (XSS/SQLi/SSRF/recon scanners, CVE PoCs), release tracking of your tool arsenal, target org monitoring (new repos, members, commits via snapshot diffing), code-search dorks for leaked secrets/endpoints, star/watch management. RUN at the START of every security research or bug bounty session. Use for continuous GitHub monitoring of a target org or of the security tooling ecosystem.
+description: GitHub veille for security research and bug bounty via gh CLI — new security tool discovery (XSS/SQLi/SSRF/recon scanners, CVE PoCs), release tracking of your tool arsenal, target org monitoring (new repos, members, commits via snapshot diffing), code-search dorks for leaked secrets/endpoints, star/watch management, malware-PoC vetting. RUN at the START of every security research or bug bounty session. Use for continuous GitHub monitoring of a target org or of the security tooling ecosystem.
 ---
 
-# GITHUB VEILLE — security tooling + target monitoring
+# GITHUB VEILLE — tooling watch + target watch
 
-Continuous GitHub monitoring for security researchers, built on the authenticated `gh` CLI.
+GitHub monitoring for security work, on top of the authenticated `gh` CLI.
 
 Two jobs:
 
-1. **Tooling veille** — never miss a new scanner, PoC, or technique repo. New tool = test it on your current target before other researchers do.
-2. **Target veille** — snapshot-diff a target org: new public repo = fresh attack surface, new member = new accounts to mine.
+1. **Tooling veille** — catch new scanners, PoCs and technique repos the day they appear. A new tool you test today beats the one everyone else finds next week.
+2. **Target veille** — snapshot-diff the target's org. New public repo = fresh attack surface. New public member = new gists to read.
 
-State lives in `${GH_VEILLE_DIR:-~/.local/share/gh-veille}/`. Snapshots enable diffing — only report what is NEW.
+State lives in `${GH_VEILLE_DIR:-~/.local/share/gh-veille}/`. Every run diffs against the last one and only shows what's NEW. No diff, no noise.
 
-Rate limits: core API 5000/h, search API 30/min authenticated. Sleep 2s between search calls.
+Rate limits: core API 5000/h, search 30/min authenticated. Sleep 2s between search calls.
 
 ---
 
-## PHASE 1 — Tooling veille (run every session start)
+## PHASE 1 — Tooling veille (run at every session start)
 
 ```bash
 /path/to/gh-veille/scripts/gh-toolwatch.sh
 ```
 
-**Release tracking** — watchlist at `$GH_VEILLE_DIR/tools/tools-watchlist.txt` (one `owner/repo` per line, seeded with ~30 staples on first run: nuclei, subfinder, httpx, katana, ffuf, sqlmap, dalfox, ghauri, trufflehog, gitleaks, feroxbuster, jwt_tool...). The script compares latest release/push per repo against local state and prints only NEW versions. Add any tool you rely on to the watchlist.
+**Release tracking.** Watchlist at `$GH_VEILLE_DIR/tools/tools-watchlist.txt`, one `owner/repo` per line, seeded with ~30 staples on first run (nuclei, subfinder, httpx, katana, ffuf, sqlmap, dalfox, ghauri, trufflehog, gitleaks, feroxbuster, jwt_tool...). The script stores the latest release/push per repo and prints a line only when it moved. Add whatever you actually use.
 
-**Discovery** — searches repos created since the last run for: `xss scanner`, `sqli`, `ssrf`, `bugbounty`, `recon`, `subdomain enumeration`, `cve poc`, `waf bypass`, `graphql security`, `jwt`, `deserialization`, `rce poc`, `lfi`, `ssti`, `cloud security`. Filters: > 5 stars, non-empty description, noise regex (ctf/lab/homework/tutorial/writeup/interview...). Survivors are printed, auto-starred, and appended to `candidates.txt`.
+**Discovery.** Searches repos created since the last run for: `xss scanner`, `sqli`, `ssrf`, `bugbounty`, `recon`, `subdomain enumeration`, `cve poc`, `waf bypass`, `graphql security`, `jwt`, `deserialization`, `rce poc`, `lfi`, `ssti`, `cloud security`. Keeps repos with > 5 stars and a description, drops the noise regex (ctf/lab/homework/tutorial/writeup/interview...).
 
-IMPORTANT: use `--created` / `--stars` flags with `gh search repos`. Qualifiers written inside the query string are silently ignored.
+One catch: `gh search repos` silently ignores qualifiers inside the query string. The script uses `--created` and `--stars` flags. Do the same in manual searches.
 
-Triage a candidate by: README quality, PoC included, commit cadence, author history. Good ones move into the watchlist. When a genuinely new capability appears (new bug class covered, new technique), update your own playbooks the same day.
+**Trust heuristic.** New repos with PoCs are a known malware delivery vector aimed at researchers — fake CVE exploits carrying infostealers. For each candidate the script checks the author's account age (`gh api users/<owner>`). Under 180 days → the line is flagged `SUS:author-Nd-old` and the repo is NOT auto-starred.
+
+That flag is a hint, not a verdict. Before running anything from `candidates.txt`:
+
+- Read the code. PoCs are short, no excuse.
+- `grep -riE 'curl|wget|requests\.(get|post)|urllib|socket|base64|eval|exec|subprocess'` — a "scanner" that beacons out isn't a scanner.
+- Red flags: one giant blob file, obfuscated strings, binary release with no source, author account from last week with a single repo.
+- If you run it anyway: container or VM, no tokens in env, no SSH keys, watch egress.
+
+Triage survivors by README quality, PoC included, commit cadence, author history. Good ones go into the watchlist. A genuinely new capability (new bug class, new technique) means updating your playbooks the same day.
 
 Manual spot checks:
 
 ```bash
-# Trending this week in bug bounty tooling
+# trending this week in bb tooling
 gh search repos "bugbounty" --created=">$(date -u -d '7 days ago' +%F)" --stars=">20" \
   --json fullName,description,stargazersCount --jq '.[] | [.fullName, .stargazersCount, .description] | @tsv'
 
-# Latest release of a specific tool
+# latest release of one tool
 gh api repos/projectdiscovery/nuclei/releases/latest --jq '[.tag_name, .published_at] | @tsv'
 ```
 
@@ -51,13 +60,15 @@ gh api repos/projectdiscovery/nuclei/releases/latest --jq '[.tag_name, .publishe
 /path/to/gh-veille/scripts/gh-veille.sh <org> [state-name]
 ```
 
-Snapshots the org's repo list and public members into `$GH_VEILLE_DIR/orgs/<name>/snapshots/`, diffs against the previous snapshot, prints only NEW/DELETED items to `deltas/`. First run = baseline. Then, at every session start on this target:
+Snapshots the org's repos and public members into `$GH_VEILLE_DIR/orgs/<name>/snapshots/`, diffs against the previous snapshot, writes NEW/DELETED items to `deltas/`. First run is the baseline.
 
-- **New repo** → run Phase 3 triage + Phase 4 dorks on it immediately. Fresh repos are the softest attack surface.
-- **New member** → mine their personal repos and gists (Phase 5).
-- **Deleted repo** → check forks/network before it vanishes; leaks survive in forks.
+On every following run:
 
-Also capture new commits on hot repos since last run:
+- **New repo** → Phase 3 triage + Phase 4 dorks on it, same day. Fresh repos are the softest surface there is.
+- **New member** → Phase 5 on their account.
+- **Deleted repo** → check forks/network before assuming it's gone. Leaks survive in forks.
+
+New commits on hot repos since last run:
 
 ```bash
 SINCE="$(cat "$GH_VEILLE_DIR/orgs/<name>/last-run.txt")"
@@ -67,7 +78,7 @@ gh api "repos/<org>/<repo>/commits?since=$SINCE&per_page=100" --paginate \
 
 ---
 
-## PHASE 3 — Repo triage (one-shot, new target)
+## PHASE 3 — Repo triage (new target, one-shot)
 
 ```bash
 ORG="target-org"
@@ -76,13 +87,13 @@ gh api "orgs/$ORG/repos?per_page=100" --paginate \
   | sort -t$'\t' -k3 -r
 ```
 
-Priorities: newly created repos (< 30d), recently pushed low-star internal tooling, archived repos whose code is still deployed, forks with custom patches. Validate the org is official first (`gh api orgs/$ORG` → blog/email/verified domains) — beware typo-squats.
+What to look at first: repos created in the last 30 days, recently pushed low-star internal tooling, archived repos whose code still runs in prod, forks with custom patches. Confirm the org is official before anything else (`gh api orgs/$ORG` → blog/email/verified domains). Typo-squats exist.
 
 ---
 
 ## PHASE 4 — Leak dorks (code search)
 
-Search API = 30 req/min. High-signal set, replace `$DOMAIN` / `$TARGET`:
+30 req/min on search. High-signal set first, replace `$DOMAIN` / `$TARGET`:
 
 ```bash
 gh search code "\"$DOMAIN\" password" --limit 30 --json repository,path --jq '.[] | [.repository.nameWithOwner, .path] | @tsv'
@@ -98,9 +109,9 @@ gh search code "\"$DOMAIN\" hooks.slack.com" --limit 30 --json repository,path
 
 Second pass: `filename:docker-compose.yml`, `filename:.npmrc _auth`, `filename:wp-config.php`, `language:yaml "$DOMAIN" token`.
 
-Any hit → read the file (`gh api repos/{owner}/{repo}/contents/{path} -q .content | base64 -d`), confirm the asset belongs to the target (scope check), confirm the secret is LIVE before reporting. Dead creds = not a finding.
+On a hit: read the file (`gh api repos/{owner}/{repo}/contents/{path} -q .content | base64 -d`), confirm the asset belongs to the target, confirm the secret is LIVE. Dead creds are not a finding.
 
-Code search indexes only default branches and files < 384KB. On a confirmed org repo with near-misses, clone and run trufflehog/gitleaks over full git history — index misses what history keeps.
+Code search indexes default branches only, files under 384KB, repos with activity. A dork that finds nothing proves nothing — if a confirmed org repo smells, clone it and run trufflehog/gitleaks over the full history.
 
 ---
 
@@ -115,9 +126,9 @@ gh api "users/$USER/gists?per_page=100" --paginate --jq '.[] | [.html_url, .desc
 gh search code "$DOMAIN user:$USER" --limit 20 --json repository,path
 ```
 
-Employee gists and side repos leak internal hostnames, runbooks, Postman collections, dotfiles with tokens.
+Employee gists and side projects leak internal hostnames, runbooks, Postman collections, dotfiles with tokens. Worth the time.
 
-Issues/PRs mining (reveals fixed vulns → regression candidates, internal URL structure):
+Issues and PRs tell you where the bugs were — fixed vulns are regression candidates, and you learn the internal URL structure for free:
 
 ```bash
 gh search issues "org:$ORG security OR xss OR ssrf OR secret" --limit 30 --json repository,title,url
@@ -128,42 +139,42 @@ gh search prs "org:$ORG fix password OR token OR auth bypass" --limit 30 --json 
 
 ## PHASE 6 — Star / watch
 
-Two distinct mechanisms, use both deliberately:
+Not the same thing:
 
 ```bash
-# STAR = personal bookmark (your recon shortlist / tooling collection)
+# STAR = bookmark (your shortlist)
 gh api "user/starred/<owner>/<repo>" -X PUT
 
-# WATCH = GitHub pushes you notifications on releases/issues/PRs — free native veille
+# WATCH = GitHub actually notifies you (releases, issues, PRs)
 gh api "repos/<owner>/<repo>/subscription" -X PUT -f subscribed=true -f ignored=false
 ```
 
-Watch only the 3-5 hottest repos per target (main app, infra, mobile) or notification noise will bury the signal. Unwatch: `gh api repos/<owner>/<repo>/subscription -X DELETE`. Review starred list: `gh api user/starred --paginate --jq '.[].full_name'`.
+Watch 3-5 hot repos per target, max. More than that and notifications turn into a wall of noise you'll stop reading. Unwatch: `gh api repos/<owner>/<repo>/subscription -X DELETE`. Review your stars: `gh api user/starred --paginate --jq '.[].full_name'`.
 
 ---
 
 ## PHASE 7 — Alerts (optional)
 
-The scripts print deltas to stdout and to `$GH_VEILLE_DIR/**/deltas/`. To get push alerts, set `GH_VEILLE_NOTIFY` to any command that reads the delta file path as `$1` — e.g. a webhook curl, ntfy.sh, Discord, Slack:
+Scripts print deltas to stdout and to `$GH_VEILLE_DIR/**/deltas/`. Set `GH_VEILLE_NOTIFY` to any command taking the delta path as `$1` — ntfy.sh, Discord webhook, whatever:
 
 ```bash
-export GH_VEILLE_NOTIFY='~/bin/notify.sh'   # receives delta file path as $1
+export GH_VEILLE_NOTIFY='~/bin/notify.sh'
 ```
 
 Cron for autonomous veille:
 
 ```cron
-0 9 * * *  /path/to/gh-veille/scripts/gh-toolwatch.sh
-0 */6 * * * /path/to/gh-veille/scripts/gh-veille.sh target-org
+0 9 * * *    /path/to/gh-veille/scripts/gh-toolwatch.sh
+0 */6 * * *  /path/to/gh-veille/scripts/gh-veille.sh target-org
 ```
 
 ---
 
-## REPORT FORMAT (concise)
+## REPORT FORMAT (keep it short)
 
 ```
-TOOLS: 2 updates (nuclei v4.1.0, katana v1.3.0) | 3 candidates (owner/repo — one-line verdict each)
-TARGET acme-inc: NEW REPOS (1): acme-inc/api-gateway (created 2026-08-09) → Phase 3+4 launched
+TOOLS: 2 updates (nuclei v4.1.0, katana v1.3.0) | 3 candidates, 1 SUS (author 12d old — skipped)
+TARGET acme-inc: NEW REPOS (1): acme-inc/api-gateway (created 2026-08-09) → triage + dorks launched
 LEAKS: 2 unverified hits → verifying before report
 ACTIONS: starred 4, watching acme-inc/api-gateway
 ```
@@ -176,8 +187,9 @@ ACTIONS: starred 4, watching acme-inc/api-gateway
 |---|---|---|
 | Core (`gh api`) | 5000/h | `--paginate` = 1 req per page |
 | Search | 30/min | sleep 2s between dorks |
-| `gh search repos` | qualifiers in query string ignored | use `--created`, `--stars`, `--language` flags |
-| Code search | default branch, < 384KB, active repos only | clone + trufflehog for history |
+| `gh search repos` | query-string qualifiers ignored | use `--created`, `--stars`, `--language` flags |
+| Code search | default branch, < 384KB, active repos | clone + trufflehog for history |
 
-- Always scope-check leaked assets before reporting: vendor repos mentioning the target are usually out of scope.
-- Star hygiene: the discovery filter is not perfect — unstar junk candidates during triage so your starred list stays a useful shortlist.
+- Scope-check leaked assets before reporting. Vendor repos mentioning the target are usually out of scope.
+- Skim `candidates.txt` once in a while and unstar junk. A starred list full of garbage is useless as a shortlist.
+- Any `SUS` repo stays unstarred and unrun until you've read the code.

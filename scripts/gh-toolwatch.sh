@@ -92,9 +92,24 @@ for kw in $KEYWORDS; do
       echo "$full $desc" | grep -qiE "$NOISE_RE" && continue
       grep -qx "$full" "$KNOWN" && continue
       echo "$full" >> "$KNOWN"
-      echo "NEW: $full ($stars stars, $created) - $desc" | tee -a "$DELTA"
-      echo -e "$full\t$stars\t$created\t$desc" >> "$CANDIDATES"
-      gh api "user/starred/$full" -X PUT >/dev/null 2>&1 || true
+
+      # trust heuristic: brand-new author accounts pushing "PoCs" are a
+      # known malware delivery vector aimed at researchers
+      owner="${full%%/*}"
+      author_created="$(gh api "users/$owner" --jq '.created_at' 2>/dev/null || echo '')"
+      sus=""
+      if [ -n "$author_created" ]; then
+        age_days=$(( ( $(date -u +%s) - $(date -u -d "$author_created" +%s) ) / 86400 ))
+        [ "$age_days" -lt 180 ] && sus=" SUS:author-${age_days}d-old"
+      fi
+
+      echo "NEW: $full ($stars stars, $created) - $desc$sus" | tee -a "$DELTA"
+      echo -e "$full\t$stars\t$created\t$desc$sus" >> "$CANDIDATES"
+
+      # only auto-star repos that pass the trust heuristic — don't bookmark sus repos
+      if [ -z "$sus" ]; then
+        gh api "user/starred/$full" -X PUT >/dev/null 2>&1 || true
+      fi
     done
   sleep 2
 done

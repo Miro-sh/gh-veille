@@ -1,54 +1,53 @@
 # gh-veille
 
-GitHub veille (monitoring) for security researchers and bug bounty hunters, built on the [`gh`](https://cli.github.com/) CLI.
+Two bash scripts that watch GitHub so you don't have to. Built for bug bounty, useful for anyone in security who lives on `gh`.
 
-Two jobs:
+What they do:
 
-1. **Tooling veille** — track releases of the security tools you rely on, and discover new ones (XSS/SQLi/SSRF scanners, recon frameworks, CVE PoCs, WAF bypass...) the day they appear on GitHub.
-2. **Target veille** — snapshot-diff a target org: new public repos, new members, new commits. A fresh repo is fresh attack surface; a leak dork hit is a potential report.
+1. **gh-toolwatch.sh** — watches the security tools you already use and tells you when one ships a new release. It also searches for newly created repos matching stuff like `xss scanner`, `sqli`, `cve poc`, `waf bypass`... and keeps the ones that don't look like student homework.
+2. **gh-veille.sh** — snapshots a GitHub org (repo list + public members) and diffs against the last snapshot. A target publishing a new repo at 2am is fresh attack surface. A new public member is new gists to read. You want to know the same day, not next month.
 
-Everything is snapshot-based: each run diffs against the previous one and only shows you what is **new**.
+Both scripts keep state on disk and only print what changed since the last run. No diff, no output, no noise.
 
-## Contents
+## Layout
 
 ```
-SKILL.md                  # full methodology — drop-in skill for opencode / Claude Code
-scripts/gh-toolwatch.sh   # tooling veille: release tracking + new tool discovery
-scripts/gh-veille.sh      # target veille: org snapshot + diff (repos, members)
+SKILL.md                  # the full methodology, formatted as an agent skill
+scripts/gh-toolwatch.sh   # tooling watch: release tracking + new tool discovery
+scripts/gh-veille.sh      # target watch: org snapshot + diff
 ```
 
 ## Requirements
 
-- `gh` CLI, authenticated (`gh auth login`) — search API needs auth (30 req/min)
-- bash, jq-free (uses `gh --jq`)
+- `gh`, authenticated (`gh auth login`). Anonymous search is too rate-limited to be usable.
+- bash. No jq dependency, everything goes through `gh --jq`.
 
-## Usage (standalone scripts)
+## Running them
 
 ```bash
-# Tooling veille — run at the start of every session, or daily via cron
+# tooling — I run this at the start of every session
 ./scripts/gh-toolwatch.sh
 
-# Target veille — baseline first, then diff on every run
-./scripts/gh-veille.sh target-org            # first run = baseline
-./scripts/gh-veille.sh target-org            # next runs = only what's new
+# target — first run is a baseline, runs after that show the diff
+./scripts/gh-veille.sh target-org
 ```
 
-State lives in `~/.local/share/gh-veille/` (override with `GH_VEILLE_DIR`):
+State goes to `~/.local/share/gh-veille/` (set `GH_VEILLE_DIR` to move it):
 
 ```
-tools/tools-watchlist.txt   # repos whose releases are tracked (edit freely)
-tools/candidates.txt        # discovered tools pending your triage
-tools/deltas/               # what changed, per run
-orgs/<name>/snapshots/      # org state history
-orgs/<name>/deltas/         # new/deleted repos & members, per run
+tools/tools-watchlist.txt   # repos tracked for releases — edit this, it's yours
+tools/candidates.txt        # discovered tools waiting for your triage
+tools/deltas/               # one file per run that found something
+orgs/<name>/snapshots/      # org history
+orgs/<name>/deltas/         # new/deleted repos and members, per run
 ```
 
-### Optional alerts
+### Alerts
 
-Set `GH_VEILLE_NOTIFY` to any command — it gets the delta file path as `$1` when a run finds something:
+If `GH_VEILLE_NOTIFY` is set, the scripts call it with the delta file path as `$1` whenever a run finds something. Point it at anything — ntfy.sh, a Discord webhook, a script that beeps:
 
 ```bash
-export GH_VEILLE_NOTIFY='~/bin/notify.sh'   # ntfy.sh, Discord webhook, Slack, whatever
+export GH_VEILLE_NOTIFY='~/bin/notify.sh'
 ```
 
 ### Cron
@@ -58,9 +57,9 @@ export GH_VEILLE_NOTIFY='~/bin/notify.sh'   # ntfy.sh, Discord webhook, Slack, w
 0 */6 * * *  /path/to/gh-veille/scripts/gh-veille.sh target-org
 ```
 
-## Usage (as an AI agent skill)
+## As an agent skill
 
-`SKILL.md` follows the agent-skills format. Copy the folder into your skills directory:
+`SKILL.md` follows the agent-skills format, so the whole folder drops into:
 
 ```bash
 # opencode
@@ -70,16 +69,31 @@ cp -r gh-veille ~/.config/opencode/skills/
 cp -r gh-veille ~/.claude/skills/
 ```
 
-The agent will then run GitHub veille at the start of every security/bug bounty session: tool releases, new tool discovery, target org diffing, leak dorks, and star/watch hygiene.
+After that the agent runs the veille at the start of each session: tool releases, new repos on your targets, leak dorks, and it keeps your starred list clean while at it.
 
-## What the tool watchlist tracks (seeded)
+## Seeded watchlist
 
-nuclei, subfinder, httpx, katana, naabu, dnsx, chaos-client, uncover, ffuf, sqlmap, dalfox, XSStrike, commix, trufflehog, gitleaks, waybackurls, gf, httprobe, gau, uro, Arjun, meg, Amass, feroxbuster, ghauri, GraphQLmap, PayloadsAllTheThings, jwt_tool, linux-exploit-suggester, Rubeus — edit `tools-watchlist.txt` to taste.
+nuclei, subfinder, httpx, katana, naabu, dnsx, chaos-client, uncover, ffuf, sqlmap, dalfox, XSStrike, commix, trufflehog, gitleaks, waybackurls, gf, httprobe, gau, uro, Arjun, meg, Amass, feroxbuster, ghauri, GraphQLmap, PayloadsAllTheThings, jwt_tool, linux-exploit-suggester, Rubeus. Edit `tools-watchlist.txt`, add your own.
 
-## Notes & gotchas
+## Things that bit me, so they don't bite you
 
-- `gh search repos`: qualifiers inside the query string are silently ignored — the scripts use `--created` / `--stars` flags.
-- Discovery filters: > 5 stars, non-empty description, noise regex (ctf/lab/tutorial/writeup...). Triage `candidates.txt` and unstar junk to keep your starred list useful.
-- Interesting new repos get auto-starred; watch (`PUT /repos/{o}/{r}/subscription`) is what actually pushes GitHub notifications to you — use it sparingly, on 3-5 hot repos max.
-- Deleted repos survive in forks. Check the network graph before they vanish.
-- Authorized testing only. Verify scope before acting on any leak.
+- `gh search repos` silently ignores qualifiers written inside the query string. `stars:>20` in the query does nothing. Use the `--stars` and `--created` flags. I found out by starring 193 junk repos in one run.
+- Discovery keeps repos with more than 5 stars and a description, and drops anything matching a noise regex (ctf, lab, tutorial, writeup, internship...). Some junk still gets through and gets auto-starred. Skim `candidates.txt` once in a while and unstar the garbage, otherwise your starred list turns into a landfill.
+- Auto-star is a bookmark. If you want actual notifications, that's watch: `gh api repos/OWNER/REPO/subscription -X PUT -f subscribed=true`. Keep it to a handful of hot repos or your GitHub notifications become unreadable.
+- Deleted repos live on in forks. If a target repo disappears, check the network graph before assuming it's gone.
+- Code search only indexes default branches and files under 384KB. A dork that finds nothing doesn't mean the secret isn't in git history. Clone the repo and run trufflehog.
+- Verify scope before touching anything a dork turns up. A vendor repo mentioning your target is usually out of scope and reporting it anyway is a fast way to annoy a triager.
+- Authorized testing only, obviously.
+
+## Don't run random PoCs
+
+Fresh repos with few stars are exactly what malware authors use to target security people. Fake CVE PoCs with an infostealer inside are a known campaign pattern, and we're the demographic. The script applies a cheap trust heuristic: if the author's account is younger than 180 days, the candidate is flagged `SUS` in the delta and does not get auto-starred.
+
+That filter is not a verdict, it's a hint. Before running anything from `candidates.txt`:
+
+- Read the code. It's usually a PoC, it's short, you have no excuse.
+- `grep -riE 'curl|wget|requests\.(get|post)|urllib|socket|base64|eval|exec|subprocess'` over the repo. A "XSS scanner" that beacons out is not a scanner.
+- Watch for one giant blob: a 400-line single file, an obfuscated string, a binary release with no source.
+- Check the author's history. Account created last week, one repo, PoC for a CVE dropped yesterday — close the tab.
+- If you still want to run it: container or VM, no tokens in env, no SSH keys mounted, watch egress.
+- Never pipe anything to bash. You knew that already.
