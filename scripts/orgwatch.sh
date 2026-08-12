@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# gh-veille.sh <org> [state-name] — snapshot a GitHub org (repos + public members),
+# orgwatch.sh <org> [state-name] — snapshot a GitHub org (repos + public members),
 # diff against the previous snapshot, print only NEW/DELETED items.
-# State: ${GH_VEILLE_DIR:-~/.local/share/gh-veille}/orgs/<name>/
+# Part of kestrel. State: ${KESTREL_DIR:-~/.local/share/kestrel}/orgs/<name>/
 set -uo pipefail
 
-ORG="${1:?usage: gh-veille.sh <org> [state-name]}"
+ORG="${1:?usage: orgwatch.sh <org> [state-name]}"
 NAME="${2:-$ORG}"
-BASE="${GH_VEILLE_DIR:-$HOME/.local/share/gh-veille}/orgs/$NAME"
+BASE="${KESTREL_DIR:-$HOME/.local/share/kestrel}/orgs/$NAME"
 SNAP_DIR="$BASE/snapshots"
 DELTA_DIR="$BASE/deltas"
 mkdir -p "$SNAP_DIR" "$DELTA_DIR"
@@ -53,6 +53,6 @@ fi
 date -u +%FT%TZ > "$BASE/last-run.txt"
 
 # --- optional notify hook: command receiving delta file path as $1 ---
-if [ -n "${GH_VEILLE_NOTIFY:-}" ] && [ -s "$DELTA" ]; then
-  $GH_VEILLE_NOTIFY "$DELTA" >/dev/null 2>&1 || true
+if [ -n "${KESTREL_NOTIFY:-}" ] && [ -s "$DELTA" ]; then
+  $KESTREL_NOTIFY "$DELTA" >/dev/null 2>&1 || true
 fi

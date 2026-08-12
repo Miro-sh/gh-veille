@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# gh-toolwatch.sh — track releases of known security tools + discover new ones on GitHub.
-# State: ${GH_VEILLE_DIR:-~/.local/share/gh-veille}/tools/
+# toolwatch.sh — track releases of known security tools + discover new ones on GitHub.
+# Part of kestrel. State: ${KESTREL_DIR:-~/.local/share/kestrel}/tools/
 set -uo pipefail
 
-BASE="${GH_VEILLE_DIR:-$HOME/.local/share/gh-veille}/tools"
+BASE="${KESTREL_DIR:-$HOME/.local/share/kestrel}/tools"
 WATCHLIST="$BASE/tools-watchlist.txt"
 STATE_DIR="$BASE/state"
 CANDIDATES="$BASE/candidates.txt"
@@ -127,6 +127,6 @@ else
 fi
 
 # --- optional notify hook: command receiving delta file path as $1 ---
-if [ -n "${GH_VEILLE_NOTIFY:-}" ] && [ -s "$DELTA" ] && grep -qE '^(UPDATED|NEW):' "$DELTA"; then
-  $GH_VEILLE_NOTIFY "$DELTA" >/dev/null 2>&1 || true
+if [ -n "${KESTREL_NOTIFY:-}" ] && [ -s "$DELTA" ] && grep -qE '^(UPDATED|NEW):' "$DELTA"; then
+  $KESTREL_NOTIFY "$DELTA" >/dev/null 2>&1 || true
 fi

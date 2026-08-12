@@ -1,11 +1,11 @@
-# gh-veille
+# kestrel
 
-Two bash scripts that watch GitHub so you don't have to. Built for bug bounty, useful for anyone in security who lives on `gh`.
+The kestrel is the falcon that hovers in place, scanning the ground, before it drops on something. That's the whole idea: two bash scripts that watch GitHub so you don't have to. Built for bug bounty, useful for anyone in security who lives on `gh`.
 
 What they do:
 
-1. **gh-toolwatch.sh** — watches the security tools you already use and tells you when one ships a new release. It also searches for newly created repos matching stuff like `xss scanner`, `sqli`, `cve poc`, `waf bypass`... and keeps the ones that don't look like student homework.
-2. **gh-veille.sh** — snapshots a GitHub org (repo list + public members) and diffs against the last snapshot. A target publishing a new repo at 2am is fresh attack surface. A new public member is new gists to read. You want to know the same day, not next month.
+1. **toolwatch.sh** — watches the security tools you already use and tells you when one ships a new release. It also searches for newly created repos matching stuff like `xss scanner`, `sqli`, `cve poc`, `waf bypass`... and keeps the ones that don't look like student homework.
+2. **orgwatch.sh** — snapshots a GitHub org (repo list + public members) and diffs against the last snapshot. A target publishing a new repo at 2am is fresh attack surface. A new public member is new gists to read. You want to know the same day, not next month.
 
 Both scripts keep state on disk and only print what changed since the last run. No diff, no output, no noise.
 
@@ -13,8 +13,8 @@ Both scripts keep state on disk and only print what changed since the last run. 
 
 ```
 SKILL.md                  # the full methodology, formatted as an agent skill
-scripts/gh-toolwatch.sh   # tooling watch: release tracking + new tool discovery
-scripts/gh-veille.sh      # target watch: org snapshot + diff
+scripts/toolwatch.sh   # tooling watch: release tracking + new tool discovery
+scripts/orgwatch.sh      # target watch: org snapshot + diff
 ```
 
 ## Requirements
@@ -26,13 +26,13 @@ scripts/gh-veille.sh      # target watch: org snapshot + diff
 
 ```bash
 # tooling — I run this at the start of every session
-./scripts/gh-toolwatch.sh
+./scripts/toolwatch.sh
 
 # target — first run is a baseline, runs after that show the diff
-./scripts/gh-veille.sh target-org
+./scripts/orgwatch.sh target-org
 ```
 
-State goes to `~/.local/share/gh-veille/` (set `GH_VEILLE_DIR` to move it):
+State goes to `~/.local/share/kestrel/` (set `KESTREL_DIR` to move it):
 
 ```
 tools/tools-watchlist.txt   # repos tracked for releases — edit this, it's yours
@@ -44,17 +44,17 @@ orgs/<name>/deltas/         # new/deleted repos and members, per run
 
 ### Alerts
 
-If `GH_VEILLE_NOTIFY` is set, the scripts call it with the delta file path as `$1` whenever a run finds something. Point it at anything — ntfy.sh, a Discord webhook, a script that beeps:
+If `KESTREL_NOTIFY` is set, the scripts call it with the delta file path as `$1` whenever a run finds something. Point it at anything — ntfy.sh, a Discord webhook, a script that beeps:
 
 ```bash
-export GH_VEILLE_NOTIFY='~/bin/notify.sh'
+export KESTREL_NOTIFY='~/bin/notify.sh'
 ```
 
 ### Cron
 
 ```cron
-0 9 * * *    /path/to/gh-veille/scripts/gh-toolwatch.sh
-0 */6 * * *  /path/to/gh-veille/scripts/gh-veille.sh target-org
+0 9 * * *    /path/to/kestrel/scripts/toolwatch.sh
+0 */6 * * *  /path/to/kestrel/scripts/orgwatch.sh target-org
 ```
 
 ## As an agent skill
@@ -63,10 +63,10 @@ export GH_VEILLE_NOTIFY='~/bin/notify.sh'
 
 ```bash
 # opencode
-cp -r gh-veille ~/.config/opencode/skills/
+cp -r kestrel ~/.config/opencode/skills/
 
 # Claude Code
-cp -r gh-veille ~/.claude/skills/
+cp -r kestrel ~/.claude/skills/
 ```
 
 After that the agent runs the veille at the start of each session: tool releases, new repos on your targets, leak dorks, and it keeps your starred list clean while at it.

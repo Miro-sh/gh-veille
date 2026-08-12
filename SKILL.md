@@ -1,18 +1,18 @@
 ---
-name: gh-veille
-description: GitHub veille for security research and bug bounty via gh CLI — new security tool discovery (XSS/SQLi/SSRF/recon scanners, CVE PoCs), release tracking of your tool arsenal, target org monitoring (new repos, members, commits via snapshot diffing), code-search dorks for leaked secrets/endpoints, star/watch management, malware-PoC vetting. RUN at the START of every security research or bug bounty session. Use for continuous GitHub monitoring of a target org or of the security tooling ecosystem.
+name: kestrel
+description: Kestrel — GitHub veille for security research and bug bounty via gh CLI — new security tool discovery (XSS/SQLi/SSRF/recon scanners, CVE PoCs), release tracking of your tool arsenal, target org monitoring (new repos, members, commits via snapshot diffing), code-search dorks for leaked secrets/endpoints, star/watch management, malware-PoC vetting. RUN at the START of every security research or bug bounty session. Use for continuous GitHub monitoring of a target org or of the security tooling ecosystem.
 ---
 
-# GITHUB VEILLE — tooling watch + target watch
+# KESTREL — tooling watch + target watch
 
-GitHub monitoring for security work, on top of the authenticated `gh` CLI.
+The kestrel hovers, scans, then drops. This does the same to GitHub, on top of the authenticated `gh` CLI.
 
 Two jobs:
 
 1. **Tooling veille** — catch new scanners, PoCs and technique repos the day they appear. A new tool you test today beats the one everyone else finds next week.
 2. **Target veille** — snapshot-diff the target's org. New public repo = fresh attack surface. New public member = new gists to read.
 
-State lives in `${GH_VEILLE_DIR:-~/.local/share/gh-veille}/`. Every run diffs against the last one and only shows what's NEW. No diff, no noise.
+State lives in `${KESTREL_DIR:-~/.local/share/kestrel}/`. Every run diffs against the last one and only shows what's NEW. No diff, no noise.
 
 Rate limits: core API 5000/h, search 30/min authenticated. Sleep 2s between search calls.
 
@@ -21,10 +21,10 @@ Rate limits: core API 5000/h, search 30/min authenticated. Sleep 2s between sear
 ## PHASE 1 — Tooling veille (run at every session start)
 
 ```bash
-/path/to/gh-veille/scripts/gh-toolwatch.sh
+/path/to/kestrel/scripts/toolwatch.sh
 ```
 
-**Release tracking.** Watchlist at `$GH_VEILLE_DIR/tools/tools-watchlist.txt`, one `owner/repo` per line, seeded with ~30 staples on first run (nuclei, subfinder, httpx, katana, ffuf, sqlmap, dalfox, ghauri, trufflehog, gitleaks, feroxbuster, jwt_tool...). The script stores the latest release/push per repo and prints a line only when it moved. Add whatever you actually use.
+**Release tracking.** Watchlist at `$KESTREL_DIR/tools/tools-watchlist.txt`, one `owner/repo` per line, seeded with ~30 staples on first run (nuclei, subfinder, httpx, katana, ffuf, sqlmap, dalfox, ghauri, trufflehog, gitleaks, feroxbuster, jwt_tool...). The script stores the latest release/push per repo and prints a line only when it moved. Add whatever you actually use.
 
 **Discovery.** Searches repos created since the last run for: `xss scanner`, `sqli`, `ssrf`, `bugbounty`, `recon`, `subdomain enumeration`, `cve poc`, `waf bypass`, `graphql security`, `jwt`, `deserialization`, `rce poc`, `lfi`, `ssti`, `cloud security`. Keeps repos with > 5 stars and a description, drops the noise regex (ctf/lab/homework/tutorial/writeup/interview...).
 
@@ -57,10 +57,10 @@ gh api repos/projectdiscovery/nuclei/releases/latest --jq '[.tag_name, .publishe
 ## PHASE 2 — Target org veille (snapshot diff)
 
 ```bash
-/path/to/gh-veille/scripts/gh-veille.sh <org> [state-name]
+/path/to/kestrel/scripts/orgwatch.sh <org> [state-name]
 ```
 
-Snapshots the org's repos and public members into `$GH_VEILLE_DIR/orgs/<name>/snapshots/`, diffs against the previous snapshot, writes NEW/DELETED items to `deltas/`. First run is the baseline.
+Snapshots the org's repos and public members into `$KESTREL_DIR/orgs/<name>/snapshots/`, diffs against the previous snapshot, writes NEW/DELETED items to `deltas/`. First run is the baseline.
 
 On every following run:
 
@@ -71,7 +71,7 @@ On every following run:
 New commits on hot repos since last run:
 
 ```bash
-SINCE="$(cat "$GH_VEILLE_DIR/orgs/<name>/last-run.txt")"
+SINCE="$(cat "$KESTREL_DIR/orgs/<name>/last-run.txt")"
 gh api "repos/<org>/<repo>/commits?since=$SINCE&per_page=100" --paginate \
   --jq '.[] | [.sha[0:8], .commit.author.date, (.commit.message | split("\n")[0])] | @tsv'
 ```
@@ -155,17 +155,17 @@ Watch 3-5 hot repos per target, max. More than that and notifications turn into 
 
 ## PHASE 7 — Alerts (optional)
 
-Scripts print deltas to stdout and to `$GH_VEILLE_DIR/**/deltas/`. Set `GH_VEILLE_NOTIFY` to any command taking the delta path as `$1` — ntfy.sh, Discord webhook, whatever:
+Scripts print deltas to stdout and to `$KESTREL_DIR/**/deltas/`. Set `KESTREL_NOTIFY` to any command taking the delta path as `$1` — ntfy.sh, Discord webhook, whatever:
 
 ```bash
-export GH_VEILLE_NOTIFY='~/bin/notify.sh'
+export KESTREL_NOTIFY='~/bin/notify.sh'
 ```
 
 Cron for autonomous veille:
 
 ```cron
-0 9 * * *    /path/to/gh-veille/scripts/gh-toolwatch.sh
-0 */6 * * *  /path/to/gh-veille/scripts/gh-veille.sh target-org
+0 9 * * *    /path/to/kestrel/scripts/toolwatch.sh
+0 */6 * * *  /path/to/kestrel/scripts/orgwatch.sh target-org
 ```
 
 ---
