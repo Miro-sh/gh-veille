@@ -97,3 +97,11 @@ That filter is not a verdict, it's a hint. Before running anything from `candida
 - Check the author's history. Account created last week, one repo, PoC for a CVE dropped yesterday — close the tab.
 - If you still want to run it: container or VM, no tokens in env, no SSH keys mounted, watch egress.
 - Never pipe anything to bash. You knew that already.
+
+## Contributing
+
+Keywords, noise patterns, dorks, watchlist entries, better trust heuristics — see [CONTRIBUTING.md](CONTRIBUTING.md). Short version: keep it small, keep it quiet, one change per PR.
+
+## License
+
+MIT. Do what you want, don't run unaudited PoCs on your host and call it my fault.
